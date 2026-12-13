@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (ob_get_level() === 0) {
+    ob_start();
+}
+
 $rootDir = realpath(dirname(__DIR__));
 if ($rootDir === false) {
     http_response_code(500);
