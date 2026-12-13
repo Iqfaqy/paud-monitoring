@@ -142,8 +142,64 @@ body{
 
     flex:1;
 
+    min-width:0;
+
     padding:30px;
 
+}
+
+/* Backdrop & Mobile Responsive */
+
+.sidebar-backdrop{
+    display:none;
+    position:fixed;
+    inset:0;
+    background:rgba(15,23,42,.45);
+    z-index:1040;
+}
+
+.sidebar-backdrop.show{
+    display:block;
+}
+
+@media (max-width: 991.98px){
+    .navbar{
+        padding:0 15px;
+    }
+
+    .sidebar{
+        position:fixed;
+        top:70px;
+        left:0;
+        height:calc(100vh - 70px);
+        z-index:1045;
+        transform:translateX(-100%);
+        transition:transform .25s ease;
+        box-shadow:4px 0 24px rgba(0,0,0,.15);
+    }
+
+    .sidebar.show{
+        transform:translateX(0);
+    }
+
+    .content{
+        width:100%;
+        padding:16px;
+    }
+}
+
+@media (max-width: 575.98px){
+    .stat-card{
+        padding:18px;
+    }
+
+    .card-body{
+        padding:1rem;
+    }
+
+    .table-responsive{
+        -webkit-overflow-scrolling:touch;
+    }
 }
 
 /* Card */

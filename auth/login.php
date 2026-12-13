@@ -169,8 +169,10 @@
         .footer-note { margin-top: 24px; font-size: 11.5px; color: #9CA3AF; text-align: center; }
 
         @media (max-width: 767px) {
+            body { padding: 16px; }
             .login-brand { display: none; }
-            .login-wrapper { max-width: 400px; }
+            .login-wrapper { max-width: 400px; min-height: auto; border-radius: 18px; }
+            .login-form-panel { padding: 32px 24px; }
         }
     </style>
 </head>
