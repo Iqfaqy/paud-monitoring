@@ -1,6 +1,8 @@
 <?php
 
+require_once __DIR__ . '/config.php';
+
 return [
-    'token' => getenv('FONNTE_TOKEN') ?: ($_ENV['FONNTE_TOKEN'] ?? 'Jmys1SHGo1V6uJBRmRop'),
-    'endpoint' => getenv('FONNTE_ENDPOINT') ?: ($_ENV['FONNTE_ENDPOINT'] ?? 'https://api.fonnte.com/send')
+    'token'    => app_env('FONNTE_TOKEN', ''),
+    'endpoint' => app_env('FONNTE_ENDPOINT', 'https://api.fonnte.com/send'),
 ];

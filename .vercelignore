@@ -1,9 +1,7 @@
+/vendor
 .git
-.vscode
-vendor
-paud_monitoring.sql
-TUTORIAL MENJALANKAN REMINDER WA.txt
+.env
+.env.local
 cron/reminder_log.txt
 cron/tes_scheduler.txt
-cron/run_reminder.bat
-VERCEL_DEPLOY.md
+*.log
