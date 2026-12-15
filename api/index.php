@@ -1,117 +1,138 @@
 <?php
+
 declare(strict_types=1);
 
-if (ob_get_level() === 0) {
-    ob_start();
-}
-
-$rootDir = realpath(dirname(__DIR__));
-if ($rootDir === false) {
+$root = realpath(__DIR__ . '/..');
+if ($root === false) {
     http_response_code(500);
-    echo 'Internal Server Error: root directory not found.';
-    exit;
+    exit('Root aplikasi tidak ditemukan.');
 }
 
-require_once $rootDir . '/config/session_handler.php';
-register_vercel_session_handler();
+require_once $root . '/config/config.php';
+require_once $root . '/config/session.php';
 
-$rawUri   = $_SERVER['REQUEST_URI'] ?? '/';
-$rawPath  = parse_url($rawUri, PHP_URL_PATH);
-$reqPath  = rawurldecode(is_string($rawPath) ? $rawPath : '/');
-
-if (strpos($reqPath, "\0") !== false || strpos($reqPath, '..') !== false) {
-    http_response_code(400);
-    echo 'Bad Request';
-    exit;
-}
-
-$relPath = ltrim($reqPath, '/');
-
-// Blokir akses langsung ke folder/file sensitif
-$blockedPrefixes = ['api/', 'config/', 'cron/', 'templates/', 'vendor/'];
-foreach ($blockedPrefixes as $prefix) {
-    if (str_starts_with($relPath, $prefix) || rtrim($relPath, '/') === rtrim($prefix, '/')) {
-        http_response_code(403);
-        echo 'Forbidden';
-        exit;
+/**
+ * Resolusi path relatif di dalam root (mendukung fallback case-insensitive di Linux).
+ *
+ * @return array{0: string, 1: string}|null [realPath, relPathNormalized]
+ */
+function vercel_resolve_path(string $root, string $relPath): ?array
+{
+    $relPath = trim($relPath, '/');
+    if ($relPath === '') {
+        $exact = $root . DIRECTORY_SEPARATOR . 'index.php';
+        $real  = realpath($exact);
+        return ($real !== false && is_file($real)) ? [$real, 'index.php'] : null;
     }
+
+    $segments = array_values(array_filter(explode('/', $relPath), fn($s) => $s !== ''));
+    foreach ($segments as $seg) {
+        if ($seg === '.' || $seg === '..' || str_starts_with($seg, '.')) {
+            return null;
+        }
+    }
+
+    $current = $root;
+    $resolvedSegments = [];
+
+    foreach ($segments as $seg) {
+        $candidate = $current . DIRECTORY_SEPARATOR . $seg;
+        if (file_exists($candidate)) {
+            $current = $candidate;
+            $resolvedSegments[] = $seg;
+            continue;
+        }
+
+        if (!is_dir($current)) {
+            return null;
+        }
+
+        $found = null;
+        $entries = @scandir($current);
+        if (is_array($entries)) {
+            foreach ($entries as $entry) {
+                if ($entry === '.' || $entry === '..') {
+                    continue;
+                }
+                if (strcasecmp($entry, $seg) === 0) {
+                    $found = $entry;
+                    break;
+                }
+            }
+        }
+
+        if ($found === null) {
+            return null;
+        }
+
+        $current = $current . DIRECTORY_SEPARATOR . $found;
+        $resolvedSegments[] = $found;
+    }
+
+    if (is_dir($current)) {
+        $indexCandidate = $current . DIRECTORY_SEPARATOR . 'index.php';
+        if (is_file($indexCandidate)) {
+            $current = $indexCandidate;
+            $resolvedSegments[] = 'index.php';
+        } else {
+            return null;
+        }
+    }
+
+    $real = realpath($current);
+    if ($real === false || !is_file($real)) {
+        return null;
+    }
+
+    $rootPrefix = rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+    if (!str_starts_with($real, $rootPrefix)) {
+        return null;
+    }
+
+    return [$real, implode('/', $resolvedSegments)];
 }
+
+$uriPath = parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
+$uriPath = is_string($uriPath) ? rawurldecode($uriPath) : '/';
+$uriPath = str_replace("\0", '', $uriPath);
+$relPath = ltrim($uriPath, '/');
+
+/* Izinkan kompatibilitas jika ada akses dengan prefix /paud-monitoring/ */
+if (str_starts_with(strtolower($relPath), 'paud-monitoring/')) {
+    $relPath = substr($relPath, strlen('paud-monitoring/'));
+} elseif (strtolower($relPath) === 'paud-monitoring') {
+    $relPath = '';
+}
+
+$firstSeg = strtolower(explode('/', $relPath)[0] ?? '');
+$blockedPrefixes = ['api', 'config', 'templates', 'vendor', 'cron'];
 
 if (
-    preg_match('#(^|/)\.#', $relPath) ||
-    preg_match('#\.(sql|lock|json|md|txt|bat|log|env)$#i', $relPath)
+    in_array($firstSeg, $blockedPrefixes, true) ||
+    preg_match('/(^|\/)\./', $relPath) ||
+    preg_match('/\.(sql|log|bat|md|txt|json|lock|env)$/i', $relPath)
 ) {
     http_response_code(403);
-    echo 'Forbidden';
-    exit;
+    exit('Akses ditolak.');
 }
 
-// Resolusi path target
-if ($relPath === '') {
-    $candidate = $rootDir . '/index.php';
-    $scriptUrl = '/index.php';
-} else {
-    $candidate = $rootDir . '/' . $relPath;
-    $scriptUrl = '/' . $relPath;
-}
+$resolved = vercel_resolve_path($root, $relPath);
 
-if (is_dir($candidate)) {
-    if (!str_ends_with($reqPath, '/')) {
-        $query = $_SERVER['QUERY_STRING'] ?? '';
-        $dest  = $reqPath . '/' . ($query !== '' ? '?' . $query : '');
-        header('Location: ' . $dest, true, 301);
-        exit;
-    }
-    $candidate = rtrim($candidate, '/\\') . '/index.php';
-    $scriptUrl = rtrim($scriptUrl, '/') . '/index.php';
-}
-
-$realTarget = realpath($candidate);
-if ($realTarget === false || !str_starts_with($realTarget, $rootDir) || !is_file($realTarget)) {
+if ($resolved === null) {
     http_response_code(404);
-    echo '404 Not Found';
-    exit;
+    exit('Halaman tidak ditemukan.');
 }
 
-$ext = strtolower(pathinfo($realTarget, PATHINFO_EXTENSION));
+[$targetFile, $normalizedRel] = $resolved;
 
-// Fallback penyajian file statis jika tidak tertangani route statis
-if ($ext !== 'php') {
-    $mimeTypes = [
-        'css'   => 'text/css; charset=utf-8',
-        'js'    => 'application/javascript; charset=utf-8',
-        'png'   => 'image/png',
-        'jpg'   => 'image/jpeg',
-        'jpeg'  => 'image/jpeg',
-        'gif'   => 'image/gif',
-        'svg'   => 'image/svg+xml',
-        'webp'  => 'image/webp',
-        'ico'   => 'image/x-icon',
-        'pdf'   => 'application/pdf',
-        'woff'  => 'font/woff',
-        'woff2' => 'font/woff2',
-        'ttf'   => 'font/ttf',
-        'eot'   => 'application/vnd.ms-fontobject',
-    ];
-    if (!isset($mimeTypes[$ext])) {
-        http_response_code(403);
-        echo 'Forbidden';
-        exit;
-    }
-    header('Content-Type: ' . $mimeTypes[$ext]);
-    header('Content-Length: ' . filesize($realTarget));
-    readfile($realTarget);
-    exit;
+if (strtolower(pathinfo($targetFile, PATHINFO_EXTENSION)) !== 'php') {
+    http_response_code(403);
+    exit('Akses ditolak.');
 }
 
-// Set environment server agar include relatif & auth.php bekerja seperti di Apache/XAMPP
-$_SERVER['SCRIPT_FILENAME'] = $realTarget;
-$_SERVER['SCRIPT_NAME']     = $scriptUrl;
-$_SERVER['PHP_SELF']        = $scriptUrl;
+$_SERVER['SCRIPT_NAME']     = '/' . $normalizedRel;
+$_SERVER['PHP_SELF']        = $_SERVER['SCRIPT_NAME'];
+$_SERVER['SCRIPT_FILENAME'] = $targetFile;
 
-chdir(dirname($realTarget));
-
-// Bersihkan variabel router sebelum mengeksekusi target di global scope
-unset($rootDir, $rawUri, $rawPath, $reqPath, $relPath, $blockedPrefixes, $prefix, $candidate, $scriptUrl, $ext, $mimeTypes);
-
-require $realTarget;
+chdir(dirname($targetFile));
+require $targetFile;

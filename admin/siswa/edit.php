@@ -1,7 +1,7 @@
 <?php
 
-include '../config/auth.php';
-include '../config/database.php';
+include '../../config/auth.php';
+include '../../config/database.php';
 
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
